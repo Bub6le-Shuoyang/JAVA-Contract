@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>合同详情 - 合同管理系统</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .contract-header {
+            background-color: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        .status-badge {
+            font-size: 0.8rem;
+            padding: 5px 10px;
+            border-radius: 20px;
+        }
+        .status-draft {
+            background-color: #6c757d;
+            color: white;
+        }
+        .status-review {
+            background-color: #ffc107;
+            color: #212529;
+        }
+        .status-final {
+            background-color: #17a2b8;
+            color: white;
+        }
+        .status-approved {
+            background-color: #28a745;
+            color: white;
+        }
+        .status-signed {
+            background-color: #007bff;
+            color: white;
+        }
+        .content-box {
+            border: 1px solid #dee2e6;
+            border-radius: 5px;
+            padding: 15px;
+            margin-top: 20px;
+            background-color: #f8f9fa;
+        }
+    </style>
+</head>
+<body>
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 class="mb-0">合同详情</h2>
+        <div>
+            <span class="me-3">当前用户: <strong id="username"></strong></span>
+            <button class="btn btn-outline-danger" onclick="logout()">退出登录</button>
+        </div>
+    </div>
+
+    <div id="contractDetail">
+        <div class="contract-header">
+            <div class="d-flex justify-content-between align-items-center">
+                <h3 id="contractName">加载中...</h3>
+                <span id="contractStatus" class="status-badge">加载中...</span>
+            </div>
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <p><strong>客户:</strong> <span id="client"></span></p>
+                    <p><strong>起草人:</strong> <span id="createdBy"></span></p>
+                </div>
+                <div class="col-md-6">
+                    <p><strong>起草时间:</strong> <span id="createdTime"></span></p>
+                    <p><strong>附件:</strong> <span id="attachment"></span></p>
+                </div>
+            </div>
+        </div>
+
+        <div class="content-box">
+            <h5>合同内容</h5>
+            <div id="contractContent" class="mt-3"></div>
+        </div>
+
+        <div class="mt-4">
+            <button class="btn btn-outline-primary" onclick="history.back()">返回</button>
+            <button id="editBtn" class="btn btn-primary ms-2" onclick="editContract()">编辑合同</button>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    const username = localStorage.getItem("username");
+    const token = localStorage.getItem("token");
+    document.getElementById("username").textContent = username;
+
+    if (!username || !token) {
+        alert("未登录，请重新登录");
+        location.href = "login.html";
+    }
+
+    // 从URL获取合同ID
+    const urlParams = new URLSearchParams(window.location.search);
+    const contractId = urlParams.get('id');
+
+    if (!contractId) {
+        alert("无效的合同ID");
+        location.href = "contract-list.html";
+    }
+
+    function loadContractDetail() {
+        // 显示加载状态
+        document.getElementById("contractDetail").innerHTML = `
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">加载中...</span>
+                </div>
+                <p class="mt-2">正在加载合同详情...</p>
+            </div>
+        `;
+        const urlParams = new URLSearchParams(window.location.search);
+        const contractId = urlParams.get('id');
+
+        fetch(`/contract/${contractId}`, {
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Accept': 'application/json'
+            }
+        })
+        .then(response => {
+            if (!response.ok) {
+                return response.json().then(errData => {
+                    throw new Error(errData.message || `HTTP错误! 状态码: ${response.status}`);
+                });
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data.success) {
+                renderContractDetails(data.data);
+            } else {
+                throw new Error(data.message);
+            }
+        })
+        .catch(error => {
+            console.error("加载合同详情出错:", error);
+            document.getElementById("contractDetail").innerHTML = `
+                <div class="alert alert-danger">
+                    <h4 class="alert-heading">加载失败</h4>
+                    <p>${error.message || '未知错误'}</p>
+                    <button class="btn btn-primary" onclick="location.href='contract-list.html'">
+                        返回合同列表
+                    </button>
+                </div>
+            `;
+        });
+    }
+
+    function renderContractDetails(contract) {
+        const detailDiv = document.getElementById("contractDetail");
+        // 用获取到的数据重新构建整个详情页的内部HTML
+        detailDiv.innerHTML = `
+        <div class="contract-header">
+            <div class="d-flex justify-content-between align-items-center">
+                <h3 id="contractName">${contract.name}</h3>
+                <span id="contractStatus" class="status-badge status-${contract.status.toLowerCase()}">${getStatusText(contract.status)}</span>
+            </div>
+            <div class="row mt-3">
+                <div class="col-md-6">
+                    <p><strong>客户:</strong> <span id="client">${contract.client}</span></p>
+                    <p><strong>起草人:</strong> <span id="createdBy">${contract.createdBy}</span></p>
+                </div>
+                <div class="col-md-6">
+                    <p><strong>起草时间:</strong> <span id="createdTime">${new Date(contract.createdTime).toLocaleString()}</span></p>
+                    <p><strong>附件:</strong> <span id="attachment">${contract.attachmentPath ? `<a href="${contract.attachmentPath}" target="_blank">查看附件</a>` : '无'}</span></p>
+                </div>
+            </div>
+        </div>
+        <div class="content-box">
+            <h5>合同内容</h5>
+            <div id="contractContent" class="mt-3">${contract.content}</div>
+        </div>
+        <div class="mt-4">
+            <button class="btn btn-outline-primary" onclick="history.back()">返回</button>
+            <button id="editBtn" class="btn btn-primary ms-2" ${contract.status !== 'DRAFT' ? 'style="display:none;"' : ''} onclick="editContract()">编辑合同</button>
+        </div>
+    `;
+    }
+
+    function getStatusText(status) {
+        const statusMap = {
+            'DRAFT': '草稿',
+            'REVIEW': '会签中',
+            'FINAL': '定稿',
+            'APPROVED': '已审批',
+            'REJECTED': '已拒绝',
+            'SIGNED': '已签订'
+        };
+        return statusMap[status] || status;
+    }
+
+    function editContract() {
+        location.href = `contract-edit.html?id=${contractId}`;
+    }
+
+    function logout() {
+        localStorage.clear();
+        location.href = 'login.html';
+    }
+
+    // 页面加载时获取数据
+    window.onload = loadContractDetail;
+</script>
+</body>
+</html>

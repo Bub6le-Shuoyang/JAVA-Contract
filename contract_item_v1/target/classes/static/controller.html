@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用户权限管理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 自定义一些基本样式 */
+        body {
+            font-family: 'Inter', 'Helvetica Neue', 'Helvetica', 'Arial', sans-serif;
+            background-color: #f8fafc; /* 使用柔和的背景色 */
+        }
+        /* 切换动画效果 */
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="antialiased text-slate-700">
+
+<div id="app" class="min-h-screen">
+
+    <nav class="bg-white shadow-sm sticky top-0 z-40">
+        <div class="container mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-16">
+                <div class="flex-shrink-0">
+                    <a href="/dashboard.html" class="text-xl font-bold text-slate-900">合同管理系统</a>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span class="text-sm font-medium">欢迎, <span id="username-display" class="font-semibold text-indigo-600">管理员</span></span>
+                    <button id="logout-btn" class="text-sm text-slate-600 hover:text-indigo-600">退出登录</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <main class="container mx-auto p-4 sm:p-6 lg:p-8">
+        <header class="mb-8">
+            <h1 class="text-3xl font-bold text-slate-900">用户权限管理</h1>
+            <p class="mt-2 text-slate-600">在此处为用户分配或修改系统角色。</p>
+        </header>
+
+        <div id="toast-message" class="fixed top-20 right-5 bg-green-500 text-white py-2 px-4 rounded-lg shadow-lg hidden fade-in z-50"></div>
+
+        <div class="bg-white rounded-xl shadow-md overflow-hidden relative">
+            <div id="loader" class="loader hidden"></div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left">
+                    <thead class="bg-slate-50 border-b border-slate-200">
+                    <tr>
+                        <th class="px-6 py-4 font-semibold text-slate-800">用户ID</th>
+                        <th class="px-6 py-4 font-semibold text-slate-800">用户名</th>
+                        <th class="px-6 py-4 font-semibold text-slate-800">当前角色</th>
+                        <th class="px-6 py-4 font-semibold text-slate-800 text-center">操作</th>
+                    </tr>
+                    </thead>
+                    <tbody id="user-table-body" class="divide-y divide-slate-200">
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <footer class="text-center mt-8 text-sm text-slate-500">
+            <p>&copy; 2025 合同管理系统. All Rights Reserved.</p>
+        </footer>
+    </main>
+</div>
+
+<script>
+    const userTableBody = document.getElementById('user-table-body');
+    const toastMessage = document.getElementById('toast-message');
+    const loader = document.getElementById('loader');
+
+    const availableRoles = {
+        'OPERATOR': '操作员',
+        'REVIEWER': '会签员',
+        'MANAGER': '审批员',
+        'ADMIN': '管理员'
+    };
+
+
+    const roleColors = {
+        'OPERATOR': 'bg-slate-200 text-slate-800',
+        'REVIEWER': 'bg-yellow-100 text-yellow-800',
+        'MANAGER': 'bg-green-100 text-green-800',
+        'ADMIN': 'bg-red-100 text-red-800'
+    };
+
+
+    function parseJwt(token) {
+        try {
+            const base64Url = token.split('.')[1];
+            const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+            const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+                return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+            }).join(''));
+            return JSON.parse(jsonPayload);
+        } catch (e) {
+            console.error("无法解析Token:", e);
+            return null;
+        }
+    }
+
+    function getToken() {
+        return localStorage.getItem('token');
+    }
+
+    function showToast(message, isSuccess = true) {
+        toastMessage.textContent = message;
+        toastMessage.className = `fixed top-20 right-5 text-white py-2 px-4 rounded-lg shadow-lg fade-in z-50 ${isSuccess ? 'bg-green-500' : 'bg-red-500'}`;
+        toastMessage.classList.remove('hidden');
+        setTimeout(() => {
+            toastMessage.classList.add('hidden');
+        }, 3000);
+    }
+
+    async function fetchAndRenderUsers() {
+        loader.classList.remove('hidden');
+        userTableBody.innerHTML = '';
+        const token = getToken();
+
+        if (!token) {
+            window.location.href = '/login.html';
+            return;
+        }
+
+        try {
+            const response = await fetch('/admin/users', {
+                method: 'GET',
+                headers: { 'Authorization': 'Bearer ' + token }
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => null);
+                const errorMessage = `错误: ${response.status} ${response.statusText}. ${errorData?.message || '请检查您的权限并重新登录.'}`;
+                throw new Error(errorMessage);
+            }
+
+            const users = await response.json();
+            renderTable(users);
+
+        } catch (error) {
+            showToast(error.message, false);
+            if (error.message.includes('401') || error.message.includes('403') || error.message.includes('登录')) {
+                setTimeout(() => window.location.href = '/login.html', 2000);
+            }
+        } finally {
+            loader.classList.add('hidden');
+        }
+    }
+
+    function renderTable(users) {
+        userTableBody.innerHTML = '';
+        if (users.length === 0) {
+            userTableBody.innerHTML = `<tr><td colspan="4" class="text-center p-8 text-slate-500">系统中没有用户</td></tr>`;
+            return;
+        }
+
+        users.forEach(user => {
+            const tr = document.createElement('tr');
+            tr.id = `user-row-${user.id}`;
+            tr.className = 'hover:bg-slate-50 transition-colors duration-200';
+            tr.innerHTML = generateRowHtml(user);
+            userTableBody.appendChild(tr);
+        });
+        attachEventListeners();
+    }
+
+    function generateRowHtml(user) {
+        const roleDisplayName = availableRoles[user.role] || user.role;
+        const roleColorClass = roleColors[user.role] || 'bg-gray-200';
+        return `
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-500">${user.id}</td>
+            <td class="px-6 py-4 whitespace-nowrap font-medium text-slate-900">${user.username}</td>
+            <td class="px-6 py-4 whitespace-nowrap">
+                <span class="px-3 py-1 text-sm font-semibold rounded-full ${roleColorClass}">
+                    ${roleDisplayName}
+                </span>
+            </td>
+            <td class="px-6 py-4 whitespace-nowrap text-center" data-username="${user.username}">
+                <button class="edit-btn text-indigo-600 hover:text-indigo-900 font-medium">编辑</button>
+                <div class="action-controls hidden">
+                    ${generateRoleSelect(user.role)}
+                    <button class="save-btn ml-2 text-green-600 hover:text-green-900 font-medium">保存</button>
+                    <button class="cancel-btn ml-2 text-red-600 hover:text-red-900 font-medium">取消</button>
+                </div>
+            </td>
+        `;
+    }
+
+    function generateRoleSelect(currentRole) {
+        let options = Object.entries(availableRoles).map(([key, value]) =>
+            `<option value="${key}" ${key === currentRole ? 'selected' : ''}>${value}</option>`
+        ).join('');
+        return `<select class="role-select rounded-md border-slate-300 shadow-sm focus:border-indigo-300 focus:ring focus:ring-indigo-200 focus:ring-opacity-50">${options}</select>`;
+    }
+
+    function attachEventListeners() {
+        document.querySelectorAll('.edit-btn').forEach(btn => btn.addEventListener('click', handleEdit));
+        document.querySelectorAll('.save-btn').forEach(btn => btn.addEventListener('click', handleSave));
+        document.querySelectorAll('.cancel-btn').forEach(btn => btn.addEventListener('click', handleCancel));
+    }
+
+    function handleEdit(event) {
+        const actionCell = event.target.closest('td');
+        document.querySelectorAll('.action-controls').forEach(ac => ac.classList.add('hidden'));
+        document.querySelectorAll('.edit-btn').forEach(eb => eb.classList.remove('hidden'));
+        actionCell.querySelector('.edit-btn').classList.add('hidden');
+        actionCell.querySelector('.action-controls').classList.remove('hidden');
+    }
+
+    async function handleSave(event) {
+        const actionCell = event.target.closest('td');
+        const username = actionCell.dataset.username;
+        const newRole = actionCell.querySelector('.role-select').value;
+        const token = getToken();
+
+        const originalButtonHtml = event.target.innerHTML;
+        event.target.innerHTML = '保存中...';
+        event.target.disabled = true;
+
+        try {
+            const response = await fetch('/admin/update-role', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + token
+                },
+                body: JSON.stringify({ username: username, role: newRole })
+            });
+
+            // [FIXED] 修复JSON解析错误并确保刷新
+            if (response.ok) {
+                // 如果成功，后端可能返回纯文本，所以使用 .text()
+                const successMessage = await response.text();
+                showToast(successMessage || '更新成功！');
+                // 成功后调用函数刷新用户列表，实现自动刷新
+                fetchAndRenderUsers();
+            } else {
+                // 如果失败，后端可能返回JSON格式的错误信息
+                const errorData = await response.json().catch(() => null);
+                throw new Error(errorData?.message || '更新失败，请重试');
+            }
+
+        } catch (error) {
+            showToast(error.message, false);
+            // 失败后仅恢复按钮状态，不刷新页面
+            event.target.innerHTML = originalButtonHtml;
+            event.target.disabled = false;
+        }
+    }
+
+    function handleCancel(event) {
+        // 取消操作直接重新渲染，撤销所有编辑状态
+        fetchAndRenderUsers();
+    }
+
+    function initializePage() {
+        const token = getToken();
+        if (!token) {
+            window.location.href = '/login.html';
+            return;
+        }
+
+        const username = localStorage.getItem('username');
+        if (username) {
+            document.getElementById('username-display').textContent = username;
+        }
+
+        document.getElementById('logout-btn').addEventListener('click', () => {
+            localStorage.removeItem('token');
+            localStorage.removeItem('username');
+            localStorage.removeItem('role');
+            window.location.href = '/login.html';
+        });
+
+        fetchAndRenderUsers();
+    }
+
+    document.addEventListener('DOMContentLoaded', initializePage);
+
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+、

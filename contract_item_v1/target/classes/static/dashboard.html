@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>合同管理中心</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        :root {
+          --primary-color: #3f51b5;
+          --background: #f5f7fa;
+          --success-color: #4caf50;
+          --error-color: #f44336;
+        }
+
+        body {
+          background-color: var(--background);
+          font-family: 'Segoe UI', sans-serif;
+          margin: 0;
+          padding: 20px;
+        }
+
+        .container {
+          max-width: 800px;
+          margin: auto;
+          background: #fff;
+          padding: 30px;
+          border-radius: 10px;
+          box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+
+        header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 30px;
+        }
+
+        .user {
+          font-weight: bold;
+        }
+
+        button.logout, button.view-contracts {
+          background: transparent;
+          color: var(--primary-color);
+          border: 1px solid var(--primary-color);
+          padding: 6px 12px;
+          border-radius: 4px;
+          cursor: pointer;
+          margin-left: 10px;
+        }
+
+        h2 {
+          text-align: center;
+          color: var(--primary-color);
+        }
+
+        form {
+          margin-top: 20px;
+        }
+
+        input, textarea {
+          width: 100%;
+          padding: 10px;
+          margin-top: 8px;
+          margin-bottom: 20px;
+          border-radius: 5px;
+          border: 1px solid #ccc;
+        }
+
+        .action-buttons {
+          display: flex;
+          gap: 10px;
+          margin-bottom: 20px;
+        }
+
+        button.submit, button.view-contracts {
+          width: 100%;
+          padding: 12px;
+          background: var(--primary-color);
+          color: #fff;
+          font-size: 16px;
+          border: none;
+          border-radius: 5px;
+          cursor: pointer;
+        }
+
+        button.view-contracts {
+          background: #607d8b;
+        }
+
+        button.view-contracts:hover {
+          background: #455a64;
+        }
+
+        #msg {
+          margin-top: 15px;
+          text-align: center;
+        }
+
+        .success {
+          color: var(--success-color);
+        }
+
+        .error {
+          color: var(--error-color);
+        }
+
+        .btn-group {
+          display: flex;
+          gap: 10px;
+          margin: 20px 0;
+          flex-wrap: wrap;
+        }
+
+        .btn {
+          padding: 8px 16px;
+          border: 1px solid var(--primary-color);
+          background: transparent;
+          color: var(--primary-color);
+          border-radius: 4px;
+          cursor: pointer;
+          text-decoration: none;
+          font-size: 14px;
+          transition: all 0.3s ease;
+        }
+
+        .btn:hover {
+          background: var(--primary-color);
+          color: white;
+        }
+
+        .btn-outline-primary {
+          border-color: var(--primary-color);
+          color: var(--primary-color);
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div class="user">👤 当前用户：<span id="username">未知</span></div>
+        <button class="logout" onclick="logout()">退出登录</button>
+    </header>
+
+    <h2>新合同起草</h2>
+
+    <div class="btn-group">
+        <button class="btn btn-outline-primary" onclick="location.href='dashboard.html'">起草合同</button>
+        <button class="btn btn-outline-primary" onclick="location.href='contract-list.html'">合同列表</button>
+        <button class="btn btn-outline-primary" onclick="location.href='review.html'">合同会签</button>
+        <button class="btn btn-outline-primary" onclick="location.href='approval.html'">合同审批</button>
+        <button class="btn btn-outline-primary" onclick="location.href='signed.html'">合同签订</button>
+    </div>
+
+    <div class="action-buttons">
+        <button class="view-contracts" onclick="location.href='contract-list.html'">查看已有合同</button>
+    </div>
+
+    <form id="contractForm" enctype="multipart/form-data">
+        <label>合同名称</label>
+        <input type="text" name="name" required>
+
+        <label>客户</label>
+        <input type="text" name="client" required>
+
+        <label>合同内容</label>
+        <textarea name="content" required></textarea>
+
+        <label>附件上传（可选）</label>
+        <input type="file" name="file">
+
+        <button type="submit" class="submit">提交合同</button>
+        <div id="msg"></div>
+    </form>
+</div>
+
+<script>
+    const username = localStorage.getItem("username");
+    const token = localStorage.getItem("token");
+    if (!username || !token) {
+      alert("未登录，请重新登录");
+      location.href = "login.html";
+    }
+
+    document.getElementById("username").textContent = username;
+
+    function logout() {
+      localStorage.clear();
+      location.href = "login.html";
+    }
+
+    document.getElementById("contractForm").addEventListener("submit", async function(e) {
+    e.preventDefault();
+    const form = e.target;
+    const msg = document.getElementById("msg");
+    msg.textContent = "";
+    msg.className = "";
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+        alert("登录已过期，请重新登录");
+        location.href = "login.html";
+        return;
+    }
+
+    const formData = new FormData();
+    const file = form.file.files[0];
+    if (file) formData.append("file", file);
+
+    formData.append("contract", new Blob([JSON.stringify({
+        name: form.name.value,
+        client: form.client.value,
+        content: form.content.value,
+        createdBy: username
+    })], { type: "application/json" }));
+
+    try {
+        const res = await fetch("/contract/create", {
+            method: "POST",
+            headers: {
+                'Authorization': `Bearer ${token}`
+            },
+            body: formData
+        });
+        const data = await res.json();
+        msg.textContent = data.message || "提交成功！";
+        msg.className = res.ok ? "success" : "error";
+        if (res.ok) {
+            form.reset();
+            // 成功创建后跳转到合同列表页面
+            setTimeout(() => location.href = "contract-list.html", 1500);
+        }
+    } catch (err) {
+        msg.textContent = "提交失败，请稍后重试";
+        msg.className = "error";
+    }
+});
+</script>
+</body>
+</html>

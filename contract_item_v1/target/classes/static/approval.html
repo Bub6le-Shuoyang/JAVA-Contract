@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>合同审批 - 合同管理系统</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .contract-card {
+            margin-bottom: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        .status-badge {
+            font-size: 0.8rem;
+            padding: 5px 10px;
+            border-radius: 20px;
+        }
+        .status-draft {
+            background-color: #6c757d;
+            color: white;
+        }
+        .status-review {
+            background-color: #ffc107;
+            color: #212529;
+        }
+        .status-final {
+            background-color: #17a2b8;
+            color: white;
+        }
+        .status-approved {
+            background-color: #28a745;
+            color: white;
+        }
+        .status-signed {
+            background-color: #007bff;
+            color: white;
+        }
+        .status-approval {
+            background-color: #6610f2;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 class="mb-0">合同审批</h2>
+        <div>
+            <span class="me-3">当前用户: <strong id="username"></strong></span>
+            <div class="btn-group">
+                <button class="btn btn-outline-primary" onclick="location.href='dashboard.html'">起草合同</button>
+                <button class="btn btn-outline-primary" onclick="location.href='contract-list.html'">合同列表</button>
+                <button class="btn btn-outline-primary" onclick="location.href='review.html'">合同会签</button>
+                <button class="btn btn-outline-primary" onclick="location.href='signed.html'">合同签订</button>
+                <button class="btn btn-outline-danger" onclick="logout()">退出登录</button>
+            </div>
+        </div>
+    </div>
+
+    <ul class="nav nav-tabs mb-4" id="approvalTabs">
+        <li class="nav-item">
+            <a class="nav-link active" data-bs-toggle="tab" href="#pendingApproval">待审批</a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link" data-bs-toggle="tab" href="#approved">已审批</a>
+        </li>
+    </ul>
+
+    <div class="tab-content">
+        <div class="tab-pane fade show active" id="pendingApproval">
+            <div id="pendingApprovals" class="row">
+                <!-- 待审批合同列表将通过JS动态加载 -->
+            </div>
+        </div>
+        <div class="tab-pane fade" id="approved">
+            <div id="approvedContracts" class="row">
+                <!-- 已审批合同列表将通过JS动态加载 -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 审批意见模态框 -->
+<div class="modal fade" id="approvalModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">填写审批意见</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="approvalForm">
+                    <input type="hidden" id="approvalContractId">
+                    <div class="mb-3">
+                        <label for="approvalComment" class="form-label">审批意见</label>
+                        <textarea class="form-control" id="approvalComment" rows="3" required></textarea>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <button type="button" class="btn btn-success" onclick="submitApproval('PASS')">通过</button>
+                        <button type="button" class="btn btn-danger" onclick="submitApproval('REJECT')">拒绝</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    const username = localStorage.getItem("username");
+    const token = localStorage.getItem("token");
+    document.getElementById("username").textContent = username;
+
+    if (!username || !token) {
+        alert("未登录，请重新登录");
+        location.href = "login.html";
+    }
+
+    // 加载合同列表
+    function loadContracts() {
+        // 获取当前用户
+        // 获取当前用户
+        const currentUser = localStorage.getItem("username");
+
+        // 加载待审批合同
+        fetch(`/api/flow/pending-approvals?operator=${encodeURIComponent(currentUser)}`, {
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            }
+        })
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP错误! 状态码: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data.success) {
+                renderContracts(data.data, 'pendingApprovals', true);
+            } else {
+                console.error("获取待审批合同失败:", data.message);
+                document.getElementById("pendingApprovals").innerHTML =
+                    `<div class="col-12 text-center py-5 text-muted">${data.message || '加载待审批合同失败'}</div>`;
+            }
+        })
+        .catch(error => {
+            console.error("加载待审批合同出错:", error);
+            document.getElementById("pendingApprovals").innerHTML =
+                `<div class="col-12 text-center py-5 text-muted">加载失败: ${error.message}</div>`;
+        });
+
+        // 加载已审批合同 - 查询状态为APPROVED或REJECTED且当前用户参与审批的合同
+        fetch(`/api/flow/completed-approvals?operator=${encodeURIComponent(currentUser)}`, {
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            }
+        })
+        .then(response => {
+            if (!response.ok) {
+                throw new Error(`HTTP错误! 状态码: ${response.status}`);
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data.success) {
+                renderContracts(data.data, 'approvedContracts', false);
+            } else {
+                console.error("获取已审批合同失败:", data.message);
+                document.getElementById("approvedContracts").innerHTML =
+                    `<div class="col-12 text-center py-5 text-muted">${data.message || '加载已审批合同失败'}</div>`;
+            }
+        })
+        .catch(error => {
+            console.error("加载已审批合同出错:", error);
+            document.getElementById("approvedContracts").innerHTML =
+                `<div class="col-12 text-center py-5 text-muted">加载失败: ${error.message}</div>`;
+        });
+    }
+
+    // 渲染合同列表
+    function renderContracts(contracts, containerId, showActions) {
+        const container = document.getElementById(containerId);
+        container.innerHTML = '';
+
+        if (!contracts || contracts.length === 0) {
+            container.innerHTML = '<div class="col-12 text-center py-5 text-muted">暂无数据</div>';
+            return;
+        }
+
+        contracts.forEach(contract => {
+            const card = document.createElement('div');
+            card.className = 'col-md-6';
+            card.innerHTML = `
+                <div class="contract-card card">
+                    <div class="card-header bg-primary text-white">
+                        <h5 class="card-title mb-0">${contract.contractName || contract.name || '未知合同'}</h5>
+                    </div>
+                    <div class="card-body">
+                        <p><strong>合同ID:</strong> ${contract.contractId || contract.id || '未知'}</p>
+                        ${contract.client ? `<p><strong>客户:</strong> ${contract.client}</p>` : ''}
+                        <p><strong>状态:</strong>
+                            <span class="status-badge status-${(contract.status || '').toLowerCase()}">
+                                ${getStatusText(contract.status)}
+                            </span>
+                        </p>
+                        ${contract.createdBy ? `<p><strong>起草人:</strong> ${contract.createdBy}</p>` : ''}
+                        ${contract.createdTime ? `<p><strong>起草时间:</strong> ${new Date(contract.createdTime).toLocaleString()}</p>` : ''}
+                        ${showActions ? `
+                        <div class="d-grid gap-2 mt-3">
+                            <button class="btn btn-primary" onclick="showApprovalModal('${contract.contractId || contract.id}', '${contract.contractName || contract.name}')">
+                                审批合同
+                            </button>
+                            <a href="contract-detail.html?id=${contract.contractId || contract.id}" class="btn btn-outline-primary">
+                                查看详情
+                            </a>
+                        </div>
+                        ` : `
+                        <div class="d-grid gap-2 mt-3">
+                            <a href="contract-detail.html?id=${contract.contractId || contract.id}" class="btn btn-outline-primary">
+                                查看详情
+                            </a>
+                        </div>
+                        `}
+                    </div>
+                </div>
+            `;
+            container.appendChild(card);
+        });
+    }
+
+    function getStatusText(status) {
+        const statusMap = {
+            'DRAFT': '草稿',
+            'REVIEW': '会签中',
+            'FINAL': '定稿',
+            'APPROVAL': '审批中',
+            'APPROVED': '已审批',
+            'REJECTED': '已拒绝',
+            'SIGNED': '已签订'
+        };
+        return statusMap[status] || status;
+    }
+
+    // 显示审批模态框
+    function showApprovalModal(contractId, contractName) {
+        document.getElementById('approvalContractId').value = contractId;
+        document.getElementById('approvalComment').value = '';
+        document.querySelector('.modal-title').textContent = `填写审批意见 - ${contractName}`;
+        const modal = new bootstrap.Modal(document.getElementById('approvalModal'));
+        modal.show();
+    }
+
+    // 提交审批意见
+    function submitApproval(action) {
+        const contractId = document.getElementById('approvalContractId').value;
+        const comment = document.getElementById('approvalComment').value.trim();
+        const operator = localStorage.getItem("username");
+
+        if (!comment) {
+            alert('请填写审批意见');
+            return;
+        }
+
+        fetch('/api/flow/complete-approval', {
+            method: 'POST',
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                contractId: contractId,
+                comment: comment,
+                action: action,
+                operator: operator
+            })
+        })
+        .then(response => {
+            if (!response.ok) {
+                return response.json().then(err => {
+                    throw new Error(err.message || '审批提交失败');
+                });
+            }
+            return response.json();
+        })
+        .then(data => {
+            if (data.success) {
+                alert('审批提交成功');
+                document.getElementById('approvalModal').querySelector('.btn-close').click();
+                loadContracts();
+            } else {
+                throw new Error(data.message || '审批提交失败');
+            }
+        })
+        .catch(error => {
+            alert('审批过程中出错: ' + error.message);
+        });
+    }
+
+    // 退出登录
+    function logout() {
+        localStorage.clear();
+        location.href = 'login.html';
+    }
+
+    // 页面加载时获取数据
+    window.onload = loadContracts;
+</script>
+</body>
+</html>
